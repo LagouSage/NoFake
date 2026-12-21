@@ -1,0 +1,2 @@
+# Use one pinned set for individual commands and the main entry point.
+-r 调查流程/数值核查/requirements.txt

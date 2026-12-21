@@ -1,0 +1,270 @@
+"""批量检验有明确分母和统计口径的刊出数字。输入约定见同目录《汇总核查.md》。"""
+
+import argparse
+import csv
+import json
+import math
+import re
+from collections import Counter
+from decimal import Decimal
+from fractions import Fraction
+from pathlib import Path
+
+
+FIELDS = ("paper", "location", "kind", "line", "status", "calculation", "conditions", "inputs")
+CONDITIONS = {
+    "percent": "同一分母的未加权人数比例，原文百分数须带 %。",
+    "grim": "完整等权整数观测或相同题数的题均分。SD 用 n−1。仅检验必要条件。",
+    "auc": "单次未加权、全范围经验 ROC AUC，同分计半。仅检验必要条件。",
+    "matrix": "同一批二分类样本、同一阳性类和阈值，指标均按人数合并计算。",
+    "table2x2": "独立观测的 2×2 计数表，指定的未调整双侧检验。",
+    "z": "标准正态双侧、未调整 P。",
+    "t": "固定精确整数自由度的双侧 t 检验，未调整 P。",
+    "chi2": "固定精确整数自由度的卡方检验，右尾、未调整 P。",
+    "f": "固定精确整数自由度的 F 检验，右尾、未调整 P。",
+}
+PARAMS = {
+    "percent": "n value count", "grim": "n mean items sd", "auc": "pos neg value",
+    "matrix": "pos neg accuracy sensitivity specificity tp tn fp fn",
+    "table2x2": "a b c d method p", "z": "stat p", "t": "stat df p",
+    "chi2": "stat df p", "f": "stat df df2 p",
+}
+
+
+def _integer(row, key, minimum=1):
+    """人数或自由度必须是精确整数。"""
+    token = row.get(key, "")
+    if not re.fullmatch(r"[0-9]{1,18}", token) or int(token) < minimum:
+        raise ValueError(f"{key} 须为 ≥{minimum} 的整数")
+    return int(token)
+
+
+def _printed(token, *, rate=False):
+    """直接读取末位单位，保留 0.30 与 0.3 的精度差别。"""
+    token = token.replace("−", "-").replace("％", "%")
+    percent = rate and token.endswith("%")
+    token = token[:-1].strip() if percent else token
+    pattern = r"[+-]?(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]{1,3})?"
+    if len(token) > 60 or not re.fullmatch(pattern, token):
+        raise ValueError(f"缺数字或格式不支持 {token!r}")
+    printed = Decimal(token)
+    if abs(printed.as_tuple().exponent) > 300 or printed.adjusted() > 300:
+        raise ValueError("数字超出支持精度")
+    divisor = 100 if percent else 1
+    center = Fraction(printed) / divisor
+    half = Fraction(10) ** printed.as_tuple().exponent / (2 * divisor)
+    if rate and not 0 <= center <= 1:
+        raise ValueError("比例应在 0 至 1，百分数请带 %")
+    return center, half
+
+
+def _count_bounds(token, n):
+    """闭区间兼容恰在半格时的两种取舍。"""
+    center, half = _printed(token, rate=True)
+    return max(0, math.ceil((center - half) * n)), min(n, math.floor((center + half) * n))
+
+
+def _status(ok):
+    return "compatible" if ok else "inconsistent"
+
+
+def _proportion(row):
+    # 经验 AUC 每对可贡献 0、1/2 或 1，乘 2 后落在整数网格。
+    if row["kind"] == "auc":
+        n = 2 * _integer(row, "pos") * _integer(row, "neg")
+    else:
+        n = _integer(row, "n")
+    lo, hi = _count_bounds(row["value"], n)
+    if lo > hi:
+        return "inconsistent", f"舍入区间无格点。相邻值 {hi}/{n} 与 {lo}/{n}"
+    if "count" in row:
+        count = _integer(row, "count", 0)
+        return _status(lo <= count <= hi), f"原文 {count}/{n}，舍入允许分子 {lo} 至 {hi}"
+    return "compatible", f"分母 {n}，舍入允许分子 {lo} 至 {hi}"
+
+
+def _grim(row):
+    # 每人分值乘题数变成整数。先确定所有可行总和 S。
+    n = _integer(row, "n", 2 if "sd" in row else 1)
+    items = _integer(row, "items") if "items" in row else 1
+    mean, half = _printed(row["mean"])
+    lo = math.ceil((mean - half) * n * items)
+    hi = math.floor((mean + half) * n * items)
+    if "sd" in row:
+        sd, half_sd = _printed(row["sd"])
+        if sd < 0:
+            raise ValueError("标准差须非负")
+    if lo > hi:
+        return "inconsistent", f"舍入区间无整数总和。相邻均值 {hi}/{n*items} 与 {lo}/{n*items}"
+    if "sd" not in row:
+        return "compatible", f"允许整数总和 S 为 {lo} 至 {hi}"
+
+    # 样本 SD 限制平方和 Q 的范围。整数平方与自身同奇偶。
+    low_term = (n - 1) * (max(0, sd - half_sd) * items) ** 2
+    high_term = (n - 1) * ((sd + half_sd) * items) ** 2
+    for total in range(lo, min(hi + 1, lo + 10000)):
+        base = Fraction(total * total, n)
+        # 总和固定时，最均匀的整数分配给出最小平方和。
+        k, rem = divmod(total, n)
+        min_q = (n - rem) * k**2 + rem * (k + 1)**2
+        q = max(min_q, math.ceil(base + low_term))
+        q += (total - q) % 2
+        if q <= base + high_term:
+            return "compatible", f"S={total}、Q={q} 通过平方和下界及奇偶检查，未构造原始样本"
+    if hi - lo >= 10000:
+        return "unresolved", f"可选总和 {lo} 至 {hi}，只查了前 10000 个，尚未找到满足约束的平方和"
+    return "inconsistent", f"S 从 {lo} 到 {hi}，均无满足 SD、下界及奇偶约束的整数平方和"
+
+
+def _matrix(row):
+    # 用三个整数区间代替逐格枚举，人数再大也不改变搜索空间。
+    pos, neg = _integer(row, "pos"), _integer(row, "neg")
+    if not (set(PARAMS["matrix"].split()[2:]) & row.keys()):
+        raise ValueError("缺分组指标或四格计数")
+
+    def bounds(n, metric, hit, miss):
+        low, high = _count_bounds(row[metric], n) if metric in row else (0, n)
+        for field in (hit, miss):
+            if field in row:
+                v = _integer(row, field, 0)
+                expected = v if field == hit else n - v
+                low, high = max(low, expected), min(high, expected)
+        return low, high
+
+    a, b = bounds(pos, "sensitivity", "tp", "fn")
+    c, d = bounds(neg, "specificity", "tn", "fp")
+    low, high = _count_bounds(row["accuracy"], pos + neg) if "accuracy" in row else (0, pos + neg)
+    limits = f"TP∈[{a},{b}]，TN∈[{c},{d}]，TP+TN∈[{low},{high}]"
+    if a > b or c > d or max(a + c, low) > min(b + d, high):
+        return "inconsistent", f"无共同整数解。下界大于上界时区间为空。{limits}"
+    # 先给出总正确人数最低的一个解，避免将示例误当唯一解。
+    tp = max(a, low - d)
+    tn = max(c, low - tp)
+    return "compatible", f"一组可行 TP/FN/TN/FP={tp}/{pos-tp}/{tn}/{neg-tn}。{limits}"
+
+
+def _p_range(row, stats):
+    """P 的可取范围。双侧检验要考虑统计量舍入区间横跨零。"""
+    kind = row["kind"]
+    if kind == "table2x2":
+        a, b, c, d = (_integer(row, name, 0) for name in "abcd")
+        if min(a + b, c + d, a + c, b + d) == 0:
+            raise ValueError("四格表有行或列合计为零")
+        method = row["method"].lower()
+        table = [[a, b], [c, d]]
+        if method == "fisher":
+            p = stats.fisher_exact(table, alternative="two-sided").pvalue
+        elif method in ("pearson", "yates"):
+            p = stats.chi2_contingency(table, correction=method == "yates").pvalue
+        else:
+            raise ValueError("method 仅支持 pearson、yates 或 fisher")
+        return p, p
+    center, half = _printed(row["stat"])
+    dfs = () if kind == "z" else (_integer(row, "df"),)
+    if kind in ("t", "z"):
+        sf = stats.t.sf if kind == "t" else stats.norm.sf
+        lo, hi = max(0, abs(center) - half), abs(center) + half
+        return 2 * sf(float(hi), *dfs), 2 * sf(float(lo), *dfs)
+    if center < 0:
+        raise ValueError("卡方和 F 统计量应非负")
+    if kind == "f":
+        dfs += (_integer(row, "df2"),)
+    sf = stats.f.sf if kind == "f" else stats.chi2.sf
+    lo, hi = max(0, center - half), center + half
+    return sf(float(hi), *dfs), sf(float(lo), *dfs)
+
+
+def _p_check(row):
+    # 等号按末位舍入，其他符号按刊出的阈值比较。
+    token = row["p"].replace("≤", "<=").replace("≥", ">=")
+    op, number = re.fullmatch(r"(<=|>=|=|<|>)?(.*)", token, re.DOTALL).groups()
+    value, half = _printed(number.strip(), rate=True)
+    if op in ("<", "<="):
+        lo, hi = 0, value
+    elif op in (">", ">="):
+        lo, hi = value, 1
+    else:
+        lo, hi = max(0, value - half), min(1, value + half)
+    try:
+        from scipy import stats
+    except ImportError:
+        return "unresolved", "未能导入 scipy.stats，P 值未计算"
+    p_min, p_max = _p_range(row, stats)
+    if not 0 <= p_min <= p_max <= 1:
+        return "unresolved", "数值计算未得到有效概率，请独立复算"
+    note = f"复算 P ∈ [{p_min:.12g}, {p_max:.12g}]，刊出 P {token}"
+    # 自然上界 1 可直接保留。靠近判别阈值及概率下溢时请高精度复核。
+    near_high = (hi < 1 or op == "<") and math.isclose(p_min, float(hi), rel_tol=1e-12, abs_tol=1e-300)
+    near_low = math.isclose(p_max, float(lo), rel_tol=1e-12, abs_tol=1e-300)
+    if near_high or near_low:
+        return "unresolved", note + "，贴近边界或概率下溢"
+    return _status(p_min <= float(hi) and p_max >= float(lo)), note
+
+
+def _record(row, line, error=""):
+    """每条记录独立校验。禁止拼错的列名或跨方法字段被静默忽略。"""
+    kind = row.get("kind", "").lower()
+    result = dict(paper=row.get("paper", ""), location=row.get("location", ""),
+                  kind=kind, line=line, status="invalid", calculation=error,
+                  conditions=CONDITIONS.get(kind, ""), inputs=json.dumps(row, ensure_ascii=False))
+    if error:
+        return result
+    try:
+        if not result["location"] or kind not in PARAMS:
+            raise ValueError("缺原文位置 location 或 kind 不支持")
+        extra = set(row) - {"kind", "paper", "location", "note"} - set(PARAMS[kind].split())
+        if extra:
+            raise ValueError("存在与本方法不匹配的列 " + ", ".join(sorted(extra)))
+        handler = {"percent": _proportion, "auc": _proportion, "grim": _grim,
+                   "matrix": _matrix}.get(kind, _p_check)
+        result["status"], result["calculation"] = handler({**row, "kind": kind})
+    except KeyError as exc:
+        result["calculation"] = f"缺字段 {exc.args[0]}"
+    except (ValueError, ArithmeticError, TypeError) as exc:
+        result["calculation"] = str(exc)
+    return result
+
+
+def check_file(path):
+    """读取 UTF-8 CSV。返回行号、原文位置、参数、条件、计算和状态。"""
+    records = []
+    reader = None
+    try:
+        with Path(path).open(encoding="utf-8-sig", newline="") as stream:
+            reader = csv.reader(stream, strict=True)
+            keys = [k.strip() for k in next(reader, [])]
+            if not {"location", "kind"} <= set(keys) or "" in keys or len(set(keys)) != len(keys):
+                raise ValueError("表头应含 location 和 kind，且无空列名或重复列名")
+            for values in reader:
+                if not any(v.strip() for v in values):
+                    continue
+                row = {k: v.strip() for k, v in zip(keys, values) if v.strip()}
+                error = "该行字段数超过表头" if len(values) > len(keys) else ""
+                records.append(_record(row, reader.line_num, error))
+    except (OSError, ValueError, csv.Error) as exc:
+        records.append(_record({}, reader.line_num if reader else 0, f"未完整读取清单。{exc}"))
+    return records or [_record({}, 1, "清单无数据行")]
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("input", type=Path)
+    parser.add_argument("--out", type=Path, required=True)
+    args = parser.parse_args()
+    if args.input.exists() and args.out.exists() and args.input.samefile(args.out):
+        parser.error("请使用独立输出文件，避免覆盖清单")
+    records = check_file(args.input)
+    with args.out.open("w", encoding="utf-8-sig", newline="") as stream:
+        writer = csv.DictWriter(stream, fieldnames=FIELDS)
+        writer.writeheader()
+        for row in records:
+            # 避免外来论文名、位置等被表格软件当作公式。
+            writer.writerow({k: "'" + v if isinstance(v, str) and v.startswith(("=", "+", "-", "@"))
+                             else v for k, v in row.items()})
+    counts = Counter(r["status"] for r in records)
+    print(dict(counts))
+    return 2 if counts["invalid"] or counts["unresolved"] else 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

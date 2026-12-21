@@ -1,0 +1,230 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>逐点核对 · 原始数据审查</title>
+<style>
+:root{--ink:#142f42;--muted:#52697b;--line:#dce5e9;--teal:#007364;--warn:#ac3e0a;--light:#edf7f5;--paper:#fff;--ground:#f4f7f8}
+*{box-sizing:border-box}body{margin:0;background:var(--ground);color:var(--ink);font:14px/1.6 "Segoe UI","Microsoft YaHei",sans-serif}
+header{min-height:60px;display:flex;align-items:center;justify-content:space-between;padding:12px 26px;background:#133347;color:white}
+header strong{font-size:18px;font-weight:600} header span{color:#c7dee3;font-size:13px}
+header i{display:inline-block;background:#63d0bb;width:4px;height:16px;margin:0 10px -1px 0}
+main{max-width:1640px;margin:auto;display:grid;grid-template-columns:280px minmax(0,1fr);align-items:start}
+aside{background:white;border-right:1px solid var(--line);min-width:0;position:sticky;top:0}
+.filters{padding:17px 15px 9px;display:grid;grid-template-columns:1fr 1fr;gap:8px}.filters input,.filters div{grid-column:1/-1}
+input,select,button{font:inherit;color:inherit;border:1px solid #cbd7dc;background:white;min-width:0;border-radius:6px;padding:6px 9px}
+input:focus-visible,select:focus-visible,button:focus-visible,a:focus-visible{outline:2px solid var(--teal);outline-offset:1px}
+button,a{cursor:pointer}button:hover,.item:hover{background:#f0f6f5}button:disabled{opacity:.48;cursor:default}
+#list{overflow:auto;max-height:calc(100vh - 142px);min-height:160px}
+.item{border:0;border-radius:0;text-align:left;border-top:1px solid #e9eef1;width:100%;display:block;padding:11px 16px;background:white}
+.item.active{background:var(--light);box-shadow:inset 4px 0 var(--teal)}
+.item small{display:block;color:var(--muted);overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.item b{font-size:14px;display:block}.item em{float:right;color:var(--teal);font-style:normal;font-weight:500}
+.item em.warn{color:var(--warn)}
+section{padding:24px 30px;min-width:0}
+#kind{background:#e2f2ef;color:#006856;padding:4px 8px;border-radius:4px;font-weight:600}
+.top, .row, .line{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap}
+.top{font-size:13px}a{color:#006c62;text-decoration:none;font-weight:600}a:hover{text-decoration:underline}
+h1{font-size:clamp(20px,2vw,28px);line-height:1.35;margin:13px 0 6px;font-weight:650;word-break:break-word}
+h2{font-size:16px;margin:0}small,.muted,#count{font-size:12px;color:var(--muted)}
+.panel{background:var(--paper);border:1px solid var(--line);border-radius:10px;margin-top:16px;padding:18px 20px}
+.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-top:16px}
+.metric{background:white;padding:13px 17px;border:1px solid var(--line);border-radius:9px;min-width:0}
+.metric strong{display:block;font:600 23px/1.3 "Segoe UI",sans-serif;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.metric:first-child strong{color:var(--teal)}.warn{color:var(--warn)}
+#expression,.num,td{font-family:Consolas,"Microsoft YaHei",monospace;font-variant-numeric:tabular-nums}
+#expression{overflow-wrap:anywhere;font-size:14px;margin:10px 0 0;padding:7px 12px;background:#f2f6f8;border-radius:5px}
+#extra{line-height:1.8;margin-top:10px;color:var(--muted);font-size:13px}
+#extra:empty{display:none}
+#chart{display:block;width:100%;height:230px;margin:5px 0;touch-action:pan-y;cursor:crosshair}
+#point{background:#eff7f6;padding:8px 11px;border-radius:5px;font-size:13px;overflow-wrap:anywhere}
+#point.different{background:#fff0e6;color:#923a11}
+.legend{display:flex;gap:12px;color:var(--muted);font-size:12px}
+.legend b{color:#214d77}.legend b:nth-child(2){color:var(--teal)}.legend b:last-child{color:var(--warn)}
+#next{font-size:13px}
+.scroll{overflow:auto;max-height:420px;margin-top:12px;border-bottom:1px solid var(--line)}
+table{font-size:13px;width:100%;text-align:right;border-collapse:separate;border-spacing:0;white-space:nowrap}
+th,td{padding:8px 11px;border-bottom:1px solid #e6edef}th{font-weight:600;color:var(--muted);background:#f4f7fa;position:sticky;top:0;z-index:2}
+th:first-child,td:first-child{position:sticky;left:0;background:#f4f8fb;text-align:left}th:first-child{z-index:3}
+tr.exc td{background:#fff1e8;color:#883708}tr.current td{box-shadow:inset 0 -2px #228875}tr:hover td{background:#e3f1f0}
+footer{font-size:12px;color:var(--muted);margin:15px 2px;overflow-wrap:anywhere}
+#links{display:flex;gap:15px}#empty{background:white;padding:32px;border-radius:8px}
+[hidden]{display:none!important}#nav{display:flex;gap:6px;align-items:center}.controls{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+@media(max-width:880px){main{grid-template-columns:minmax(0,1fr)}aside{position:relative}#list{max-height:167px;min-height:0}
+section{padding:16px}.filters{padding-top:10px}header{padding:10px 15px}header span{display:none}.panel{padding:14px}.metrics{grid-template-columns:1fr 1fr}.metric strong{font-size:20px}.metric{padding:9px 11px}
+#chart{height:195px}#nav{font-size:12px}.legend{gap:6px}#links{gap:10px}}
+@media print{aside,header,#links,.controls,#nav{display:none}main{display:block}.scroll{max-height:none;overflow:visible}.panel{break-inside:avoid}section{padding:0}}
+</style>
+<header><strong><i></i>原始数据审查　·　逐点核对</strong><span>本地复核页　 /　 原件复算完成</span></header>
+<main>
+<aside>
+ <div class="filters">
+  <select id="paper" aria-label="选择论文"><option value="">全部论文</option></select>
+  <select id="category" aria-label="选择类别"><option value="">全部类别</option></select>
+  <input type="search" id="search" aria-label="检索位置" placeholder="查工作表、格号或候选编号">
+  <div id="count"></div>
+ </div><nav id="list" aria-label="数列候选"></nav>
+</aside>
+<section>
+<div id="empty" hidden>没有符合条件的候选。可清空检索词或更改筛选条件。</div>
+<div id="content">
+ <div class="top"><div><span id="kind"></span>　<span id="source" class="muted"></span></div><div id="links"></div></div>
+ <h1 id="title"></h1><div id="subtitle" class="muted"></div>
+ <div class="metrics">
+  <div class="metric"><small>吻合 / 检查总数</small><strong id="match"></strong></div>
+  <div class="metric"><small>例外</small><strong id="exceptions"></strong></div>
+  <div class="metric"><small>参考种子</small><strong id="seed"></strong></div>
+  <div class="metric"><small>参考序号（从 1 开始）</small><strong id="draws"></strong></div>
+ </div>
+ <div class="panel">
+  <div class="row"><h2 id="compare">原值和预测值</h2><div class="legend"><b>● 原值</b><b>— 预测</b><b>◆ 例外</b></div></div>
+  <canvas id="chart" aria-label="逐点对照图，数值另见下方表格"></canvas>
+  <div id="point" aria-live="polite"></div>
+  <div id="expression"></div><div id="extra"></div>
+ </div>
+ <div class="panel">
+  <div class="line"><h2 id="detail">逐格对照</h2>
+   <div class="controls"><label><input id="only" type="checkbox"> 只看例外</label><button id="next">下一处例外</button></div></div>
+  <div class="scroll"><table><thead id="heads"></thead><tbody id="body"></tbody></table></div>
+  <div class="row" style="margin-top:9px"><span class="muted" id="precision"></span>
+  <div id="nav"><button id="prevpage">上一页</button><span id="page"></span><button id="nextpage">下一页</button></div></div>
+ </div>
+ <footer><div>原表、图形和同序衍生列要分别核对用途。按秩对应仅说明集合相符。图上位置按像素或绘图坐标计算。数列吻合不能单独确定生成者或用途。</div>
+ <div id="signature" class="num"></div></footer>
+</div>
+</section></main>
+<script id="raw" type="application/json"><!-- CASE_DATA --></script>
+<script>
+"use strict";
+const DATA=JSON.parse(document.getElementById('raw').textContent);
+const $=id=>document.getElementById(id), set=(id,v)=>{$(id).textContent=v};
+const add=(parent,tag,v,cls)=>{let e=document.createElement(tag);e.textContent=v;if(cls)e.className=cls;parent.append(e);return e};
+const numbers=v=>Number(v).toLocaleString('en-US',{maximumSignificantDigits:13,useGrouping:false});
+const fmt=v=>Number(v)===0?'0':(Math.abs(Number(v))<.0001?Number(v).toExponential(4):numbers(v));
+let item=DATA[0], selected=0, page=0, shown=[], posx=[], pages=0;
+const size=100;
+for(let [id,key] of [['paper','paper'],['category','category']]){
+ for(let v of new Set(DATA.map(d=>d[key])))$(id).add(new Option(v,v));
+ $(id).addEventListener('change',filter);
+}
+$('search').oninput=filter;
+function filter(){
+ let q=$('search').value.trim().toLowerCase();
+ shown=DATA.filter(d=>(!$('paper').value||d.paper===$('paper').value)&&(!$('category').value||d.category===$('category').value)
+   &&(!q||[d.paper,d.where,d.sheet,d.id,d.file,d.seed,d.stream].join(' ').toLowerCase().includes(q)||d.rows.some(r=>r[0].toLowerCase()===q)));
+ $('empty').hidden=shown.length>0;$('content').hidden=!shown.length;
+ set('count',shown.length+' / '+DATA.length+' 个候选　按论文和来源排列');$('list').replaceChildren();
+ for(let d of shown){
+  let b=add($('list'),'button','','item');b.dataset.id=d.id;
+  let line=add(b,'b','');add(line,'em',d.hits+'/'+d.valid,d.hits<d.valid?'warn':'');
+  add(line,'span',d.paper+' · '+d.where);add(b,'small',d.category+'　'+d.sheet);b.onclick=()=>choose(d);
+ }
+ if(shown.length)choose(shown.includes(item)?item:shown[0]);
+}
+function choose(d){
+ item=d;page=0;selected=0;
+ let idx=item.rows.findIndex(r=>r[0].toLowerCase()===$('search').value.trim().toLowerCase());
+ if(idx>=0)selected=idx;
+ page=Math.floor(selected/size);
+ for(let btn of $('list').children)btn.classList.toggle('active',btn.dataset.id===item.id);
+ set('kind',d.category);set('source',d.paper+'　/　'+d.file+'　/　'+d.method);
+ set('title',d.sheet+'　'+d.where);set('subtitle',d.stream+'　·　'+d.id);
+ set('match',d.hits+' / '+d.valid);set('exceptions',d.valid-d.hits);
+ $('exceptions').className=d.valid===d.hits?'':'warn';set('seed',d.seed);
+ set('draws',d.start+' – '+d.end);
+ set('compare',d.table?'原表值和预测值':'图上坐标和预测坐标');
+ $('links').replaceChildren();
+ let file=(text,ref)=>{let a=add($('links'),'a',text);a.href=encodeURIComponent(ref)};
+ if(d.book)file('原格工作簿',d.book);
+ file('逐点 TSV',d.id+'.tsv');
+ set('expression',d.equation+(d.second?'　 W 第 '+d.second+' – '+(d.second+d.valid-1)+' 项':''));
+ $('extra').replaceChildren();
+ if(d.links.length)add($('extra'),'div','与原表命中共享抽取区间　'+d.links.join('、')+'。请合并核实来源。');
+ if(d.kind==='order_unknown')add($('extra'),'div','按数值排序后对应。横轴采用参考序号，表中保留原格。');
+ for(let prior of d.previous.slice(0,3))add($('extra'),'div','前段 '+prior.first+' – '+prior.last+
+    ' 的均值 '+numbers(prior.rule.a)+' 和'+(prior.ddof?'样本':'总体')+'标准差 '+numbers(Math.abs(prior.rule.b))+
+    ' 可重现 '+prior.hits+' / '+d.valid+' 项。该前段经事后搜索选出。');
+ if(d.partial)add($('extra'),'div','本篇另有附件读取缺口。请查单篇复核页。');
+ $('only').checked=false;
+ $('next').disabled=$('only').disabled=(d.hits===d.valid);
+ set('precision','容差 '+Number(d.tol).toExponential(3)+(d.table?'　·　十进制值相同 '+d.exact+' / '+d.valid:'　·　图上单位'));
+ set('signature','SHA-256  '+d.source_hash);
+ table();highlight(selected);
+}
+function table(){
+ const rows=item.rows.map((r,i)=>[r,i]).filter(([r])=>!$('only').checked||!r[6]);
+ pages=Math.ceil(rows.length/size);page=Math.min(Math.max(0,page),Math.max(0,pages-1));
+ const columns=[[0,item.table?'原格':'点位'],[2,'抽取序号'],[1,item.table?'原表存值':'坐标'],[4,'预测'],[5,'差值'],[6,'状态'],[3,'参考 Z']];
+ if(item.second)columns.push([7,'第二段 W']);
+ if(item.rows.some(r=>r[8]))columns.push([8,'趋势 X']);
+ if(item.rows.some(r=>r[9]))columns.push([9,'另一轴']);
+ columns.push([10,'舍入前']);
+ $('heads').replaceChildren();let head=add($('heads'),'tr','');for(let [,v] of columns)add(head,'th',v);
+ $('body').replaceChildren();
+ for(let [r,i] of rows.slice(page*size,(page+1)*size)){
+  let tr=add($('body'),'tr','',r[6]?'':'exc');tr.dataset.i=i;tr.onclick=()=>highlight(i);
+  for(let [j] of columns)add(tr,'td',j===6?(r[j]?'吻合':'例外'):j===5?fmt(r[j]):r[j]);
+ }
+ set('page',(page+1)+' / '+pages);$('nav').hidden=pages<2;
+ $('prevpage').disabled=page<1;$('nextpage').disabled=page+1>=pages;
+ $('body').parentElement.parentElement.scrollTop=0;
+}
+function highlight(i){
+ selected=i;let r=item.rows[i];
+ set('point',r[0]+'　·　第 '+r[2]+' 项　　'+(item.table?'原值 ':'坐标 ')+numbers(r[1])+'　　预测 '+numbers(r[4])+
+    '　　差 '+fmt(r[5])+'　　'+(r[6]?'吻合':'例外'));
+ $('point').classList.toggle('different',!r[6]);
+ for(let tr of $('body').children)tr.classList.toggle('current',+tr.dataset.i===i);
+ draw();
+}
+function pointjump(i){
+ if($('only').checked&&item.rows[i][6])$('only').checked=false;
+ let index=$('only').checked?item.rows.slice(0,i).filter(r=>!r[6]).length:i;
+ page=Math.floor(index/size);table();highlight(i);
+ let row=$('body').querySelector('tr.current');if(row)row.parentElement.parentElement.parentElement.scrollTop=Math.max(0,row.offsetTop-90);
+}
+$('next').onclick=()=>{for(let j=1;j<=item.rows.length;j++){let k=(selected+j)%item.rows.length;if(!item.rows[k][6]){pointjump(k);break}}};
+$('only').onchange=()=>pointjump($('only').checked?item.rows.findIndex(r=>!r[6]):0);
+$('prevpage').onclick=()=>{page--;table()};$('nextpage').onclick=()=>{page++;table()};
+function draw(){
+ const canvas=$('chart'),width=canvas.clientWidth,height=canvas.clientHeight;
+ if(!width)return;
+ const dpr=window.devicePixelRatio||1;
+ canvas.width=width*dpr;canvas.height=height*dpr;
+ const ctx=canvas.getContext('2d');ctx.scale(dpr,dpr);
+ const r=item.rows,N=r.length;
+ let lo=Infinity,hi=-Infinity;for(let x of r){lo=Math.min(lo,+x[1],+x[4]);hi=Math.max(hi,+x[1],+x[4])}
+ let gap=(hi-lo)*.09||1;hi+=gap;lo-=gap;
+ const ax=width<500?49:66,ay=13,bx=width-17,by=height-30;
+ const X=i=>ax+i/(N-1)*(bx-ax),Y=v=>by-(Number(v)-lo)/(hi-lo)*(by-ay);
+ const line=(x1,y1,x2,y2,c,w=1)=>{ctx.strokeStyle=c;ctx.lineWidth=w;ctx.beginPath();ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);ctx.stroke()};
+ ctx.font='11px Segoe UI, sans-serif';ctx.textAlign='right';ctx.fillStyle='#5c7180';
+ for(let k=0;k<5;k++){
+  let v=lo+k*(hi-lo)/4;line(ax,Y(v),bx,Y(v),'#dfe8ea');ctx.fillText(Number(v.toPrecision(4)).toString(),ax-6,Y(v)+4,ax-7)
+ }
+ ctx.textAlign='center';
+ let intervals=width<480?3:7;
+ for(let k=0;k<=intervals;k++){let j=Math.round(k*(N-1)/intervals);ctx.fillText(''+r[j][2],X(j),by+18,42)}
+ line(X(selected),ay,X(selected),by,'#99afba');
+ ctx.strokeStyle='#008777';ctx.lineWidth=1.6;ctx.beginPath();posx=[];
+ for(let i=0;i<N;i++){posx.push(X(i));ctx.lineTo(X(i),Y(r[i][4]))}ctx.stroke();
+ for(let i=0;i<N;i++){
+  const x=posx[i],y=Y(r[i][1]);
+  if(!r[i][6]){
+   line(x,y,x,Y(r[i][4]),'#c34b0e',2);
+   ctx.fillStyle='#b1420b';ctx.beginPath();ctx.moveTo(x,y-5);ctx.lineTo(x+5,y);ctx.lineTo(x,y+5);ctx.lineTo(x-5,y);ctx.closePath();ctx.fill();
+  }else{
+   ctx.fillStyle='#23466e';ctx.beginPath();ctx.arc(x,y,N>200?1.2:N>50?2:3,0,Math.PI*2);ctx.fill();
+  }
+ }
+ ctx.beginPath();ctx.arc(X(selected),Y(r[selected][1]),6,0,Math.PI*2);ctx.lineWidth=1.6;ctx.strokeStyle='#152d43';ctx.stroke();
+}
+$('chart').onclick=e=>{
+ let n=posx.length;if(!n)return;
+ let v=(e.clientX-e.target.getBoundingClientRect().left-posx[0])/(posx[n-1]-posx[0]);
+ pointjump(Math.max(0,Math.min(n-1,Math.round(v*(n-1)))));
+};
+window.addEventListener('resize',draw);filter();
+</script>
+</html>

@@ -1,0 +1,11 @@
+# Python 3.13
+numpy==2.4.2
+openpyxl==3.1.5
+xlrd==2.0.2
+scipy==1.17.1
+pymupdf==1.27.2.2
+pillow==12.1.1
+lxml==6.1.0
+opencv-python-headless==5.0.0.93
+threadpoolctl==3.6.0
+# 只在导入 .sav 参考流时需要 pyreadstat，见计算机生成数据检测.md。
