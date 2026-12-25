@@ -191,6 +191,16 @@ Here is what the image screening catches. Lower AP lane 4 in Fig. 2d is labeled 
 
 ---
 
+## Latest update
+
+### v0.1.1 · 2026-12-25
+
+- **Local preview.** Review each English paragraph alongside its figures. Check for missing images, duplicate drafts and previous submissions.
+- **Draft comparison.** Match earlier findings and attachments to the revised draft to catch omitted evidence. Check whether the text or figures changed after review.
+- **More focused comments.** The review still covers all findings. Public drafts focus on issues that affect key results and can be verified from the original materials. They open with the specific discrepancy and avoid boilerplate and repeated questions.
+
+---
+
 ## Project links and license
 
 - **Full review instructions for agents:** [`AGENTS.md`](AGENTS.md) · [Full review](调查流程/01_全面调查.md) · [Source data checks](调查流程/02_公开原始数据取证.md) · [Reporting standards](调查流程/交付标准.md)
