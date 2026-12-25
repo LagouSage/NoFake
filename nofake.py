@@ -9,6 +9,8 @@ import subprocess
 import sys
 import tempfile
 
+from scripts import __version__
+
 ROOT = Path(__file__).resolve().parent
 TOOLS = ROOT / "调查流程" / "数值核查"
 DEFAULT_WORK = ROOT / "workspace"
@@ -90,7 +92,12 @@ def execute(args: argparse.Namespace) -> int:
                 raise RuntimeError("Workbook verification failed") from exc
             if not sheets or sum(s["marked"] for s in sheets) != 32:
                 raise RuntimeError("Expected 32 annotated cells in the example workbook")
-        print("PASS · 环境、合成数据核查和 Excel 标注均已通过")
+        review = TOOLS.parent / "PubPeer"
+        result = subprocess.run([sys.executable, "-B", "-X", "utf8", "-m", "unittest",
+                                 "discover", "-s", str(review)])
+        if result.returncode:
+            return result.returncode
+        print("PASS · 环境、合成数据核查、Excel 标注与本地评论核对均已通过")
         return 0
     if args.command == "scan":
         interpreter = [sys.executable, "-B", "-X", "utf8"]
@@ -109,6 +116,7 @@ def execute(args: argparse.Namespace) -> int:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--version", action="version", version=f"NoFake v{__version__}")
     sub = parser.add_subparsers(dest="command", required=True)
     for name, help_text in (("init", "Create a private workspace"),
                             ("demo", "Build two synthetic workbooks and verify the results")):

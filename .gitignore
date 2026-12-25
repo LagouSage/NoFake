@@ -28,6 +28,12 @@
 !/scripts/setup.ps1
 !/scripts/setup.sh
 /调查流程/**
+!/调查流程/PubPeer/
+!/调查流程/PubPeer/prepare.py
+!/调查流程/PubPeer/reconcile.py
+!/调查流程/PubPeer/test_prepare.py
+!/调查流程/PubPeer/test_reconcile.py
+!/调查流程/PubPeer/评论与上传.md
 !/调查流程/01_全面调查.md
 !/调查流程/02_公开原始数据取证.md
 !/调查流程/交付标准.md

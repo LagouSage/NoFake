@@ -1,12 +1,12 @@
 ![NoFake](docs/assets/cover.png)
 
-# NoFake
+# NoFake v0.1.1
 
 > An AI agent workflow for checking medical papers for data and image misconduct.
 
 **[简体中文](README.md)** · [How to use it](#how-do-i-use-it) · [Get started](#getting-started) · [Real-world findings](#what-it-finds-three-issues-in-a-landmark-nature-paper-on-ferroptosis) · [Setup instructions for agents](AGENTS.md#首次配置由-agent-完成)
 
-No coding required, and no squinting through spreadsheets or gel panels by hand. Send your AI agent a paper title, DOI, or link—once it verifies an issue, it puts together **bilingual evidence posters** and matching **draft PubPeer comments** locally on your machine. Whether you ever post them is completely up to you.
+No coding required, and no squinting through spreadsheets or gel panels by hand. Send your AI agent a paper title, DOI, or link—when public evidence confirms an issue that affects a key result, it puts together **bilingual evidence posters** and matching **draft PubPeer comments** locally on your machine. Whether you ever post them is completely up to you.
 
 ## Why I built NoFake
 
@@ -46,7 +46,7 @@ Covers microscopy, histology, immunofluorescence, Western blots, and flow cytome
 
 - **Gathering public files:** hand it a title, DOI, link, or PI name and it will track down whatever published PDF, high-res figures, source data, and supplementary tables are publicly accessible.
 - **Rechecking plots and statistics:** verifies means, SDs/SEMs, p-values, AUCs, and confusion matrices from source tables and vector figures—and checks for swapped legend labels or significance claims that flip when a couple of points change.
-- **Packaging clean evidence:** once a finding checks out, the agent writes up a full report, annotates the exact cells in a copy of the Excel workbook, and builds bilingual evidence posters like the ones above with matching, copy-ready PubPeer drafts—all saved locally.
+- **Packaging clean evidence:** once a finding checks out, the agent writes up a full report, annotates the exact cells in a copy of the Excel workbook, and prepares bilingual posters only for findings selected for public comment with matching, copy-ready PubPeer drafts—all saved locally.
 
 ---
 
@@ -58,7 +58,7 @@ Once NoFake is set up, just talk to your agent. Most people use it in one of thr
 
 Give it a DOI, title, or link (or drop in the PDF and supplements yourself if the article is paywalled):
 
-> Check this paper `[DOI, title, or link]`. Gather the paper and any publicly available supplements, focusing on reused images and suspicious source data. Write an English report and generate bilingual evidence posters and draft PubPeer comments for any verified findings.
+> Check this paper `[DOI, title, or link]`. Gather the paper and any publicly available supplements, focusing on reused images and suspicious source data. Write an English report and generate bilingual evidence posters and draft PubPeer comments only for verified findings that affect a key result.
 
 ### 2. Audit a PI or research group
 

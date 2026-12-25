@@ -3,4 +3,5 @@
 *.md text eol=lf
 *.html text eol=lf
 *.txt text eol=lf
+*.tsv text eol=lf
 docs/assets/*.png binary

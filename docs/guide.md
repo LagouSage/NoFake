@@ -1,5 +1,18 @@
 # Reviewer’s Guide
 
+## Local comment checks in NoFake v0.1.1
+
+Keep the full review in the private workspace. Select findings that affect a key result and can be checked against public records. Describe the discrepancy first. Include the relevant labels, coordinates or cell ranges. Omit generic requests and speculation about intent.
+
+Follow the [bilingual draft template](../调查流程/PubPeer/评论与上传.md). From the repository root, run the following commands with paths relative to your private workspace.
+
+```sh
+python -B -X utf8 调查流程/PubPeer/prepare.py paper --out PubPeer_review
+python -B -X utf8 调查流程/PubPeer/reconcile.py reassessment
+```
+
+The first command builds a local preview for a new batch. Omit `--out` to check only. The second checks a separately prepared inventory of earlier findings, attachments and revised drafts. Use `--workspace PATH` for a custom directory. Neither command posts anything.
+
 [English Home](../README.en.md) · [Worked Example](demo.md) · [Full Agent Protocol (Chinese)](../AGENTS.md)
 
 ## A real review is more than running a scanner
