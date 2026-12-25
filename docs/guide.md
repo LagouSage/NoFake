@@ -1,6 +1,6 @@
 # Reviewer’s Guide
 
-## Local comment checks in NoFake v0.1.1
+## Local comment checks in NoFake v0.1.2
 
 Keep the full review in the private workspace. Select findings that affect a key result and can be checked against public records. Describe the discrepancy first. Include the relevant labels, coordinates or cell ranges. Omit generic requests and speculation about intent.
 

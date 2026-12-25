@@ -1,2 +1,2 @@
-# NoFake v0.1.1 shares the pinned dependencies, including Pillow for local poster checks.
+# NoFake v0.1.2 shares the pinned dependencies, including Pillow for local poster checks.
 -r 调查流程/数值核查/requirements.txt

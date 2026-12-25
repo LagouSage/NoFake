@@ -1,6 +1,6 @@
 # Third-party notices · 第三方软件说明
 
-NoFake v0.1.1 uses the existing Pillow dependency to validate local PNG evidence and generate synthetic test images.
+NoFake v0.1.2 uses the existing Pillow dependency to validate local PNG evidence and generate synthetic test images.
 
 The [MIT License](LICENSE) covers NoFake's original code and documentation. The following components retain their own licenses.
 

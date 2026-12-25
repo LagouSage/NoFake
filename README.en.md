@@ -1,12 +1,12 @@
 ![NoFake](docs/assets/cover.png)
 
-# NoFake v0.1.1
-
-> An AI agent workflow for checking medical papers for data and image misconduct.
+# NoFake v0.1.2
 
 **[简体中文](README.md)** · [How to use it](#how-do-i-use-it) · [Get started](#getting-started) · [Real-world findings](#what-it-finds-three-issues-in-a-landmark-nature-paper-on-ferroptosis) · [Setup instructions for agents](AGENTS.md#首次配置由-agent-完成)
 
-No coding required, and no squinting through spreadsheets or gel panels by hand. Send your AI agent a paper title, DOI, or link—when public evidence confirms an issue that affects a key result, it puts together **bilingual evidence posters** and matching **draft PubPeer comments** locally on your machine. Whether you ever post them is completely up to you.
+NoFake is an AI agent workflow for uncovering fraud in medical papers. Take a deep dive into **a single paper** or **go nuclear on a PI’s publication record**. Leave fraud nowhere to hide. NoFake automatically prepares the evidence for a report.
+
+**Use with caution!!!**
 
 ## Why I built NoFake
 
@@ -193,11 +193,9 @@ Here is what the image screening catches. Lower AP lane 4 in Fig. 2d is labeled 
 
 ## Latest update
 
-### v0.1.1 · 2026-12-25
+### v0.1.2 · 2026-12-25
 
-- **Local preview.** Review each English paragraph alongside its figures. Check for missing images, duplicate drafts and previous submissions.
-- **Draft comparison.** Match earlier findings and attachments to the revised draft to catch omitted evidence. Check whether the text or figures changed after review.
-- **More focused comments.** The review still covers all findings. Public drafts focus on issues that affect key results and can be verified from the original materials. They open with the specific discrepancy and avoid boilerplate and repeated questions.
+- Rewrote the introduction to highlight single-paper reviews, reviews of a PI’s publications and automatic preparation of evidence for reports.
 
 ---
 
