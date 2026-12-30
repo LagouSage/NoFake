@@ -92,11 +92,11 @@ def execute(args: argparse.Namespace) -> int:
                 raise RuntimeError("Workbook verification failed") from exc
             if not sheets or sum(s["marked"] for s in sheets) != 32:
                 raise RuntimeError("Expected 32 annotated cells in the example workbook")
-        review = TOOLS.parent / "PubPeer"
-        result = subprocess.run([sys.executable, "-B", "-X", "utf8", "-m", "unittest",
-                                 "discover", "-s", str(review)])
-        if result.returncode:
-            return result.returncode
+        for suite in (TOOLS, TOOLS.parent / "PubPeer"):
+            result = subprocess.run([sys.executable, "-B", "-X", "utf8", "-m", "unittest",
+                                     "discover", "-s", str(suite)])
+            if result.returncode:
+                return result.returncode
         print("PASS · 环境、合成数据核查、Excel 标注与本地评论核对均已通过")
         return 0
     if args.command == "scan":

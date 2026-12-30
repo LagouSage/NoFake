@@ -17,6 +17,7 @@ CONDITIONS = {
     "grim": "完整等权整数观测或相同题数的题均分。SD 用 n−1。仅检验必要条件。",
     "auc": "单次未加权、全范围经验 ROC AUC，同分计半。仅检验必要条件。",
     "matrix": "同一批二分类样本、同一阳性类和阈值，指标均按人数合并计算。",
+    "prf1": "同一批样本、同一阳性类与单阈值的合并计数，精确率、召回率、F1 与 IoU 按未加权计数比计算。宏平均、加权平均或曲线积分（AP/mAP）不适用。",
     "table2x2": "独立观测的 2×2 计数表，指定的未调整双侧检验。",
     "z": "标准正态双侧、未调整 P。",
     "t": "固定精确整数自由度的双侧 t 检验，未调整 P。",
@@ -26,6 +27,7 @@ CONDITIONS = {
 PARAMS = {
     "percent": "n value count", "grim": "n mean items sd", "auc": "pos neg value",
     "matrix": "pos neg accuracy sensitivity specificity tp tn fp fn",
+    "prf1": "precision recall f1 iou pos neg accuracy tp fp fn tn",
     "table2x2": "a b c d method p", "z": "stat p", "t": "stat df p",
     "chi2": "stat df p", "f": "stat df df2 p",
 }
@@ -143,6 +145,155 @@ def _matrix(row):
     return "compatible", f"一组可行 TP/FN/TN/FP={tp}/{pos-tp}/{tn}/{neg-tn}。{limits}"
 
 
+def _rate_interval(token):
+    center, half = _printed(token, rate=True)
+    return max(Fraction(0), center - half), min(Fraction(1), center + half)
+
+
+def _fp_bounds_for_ratio(numerator, offset, lo, hi):
+    """求满足 lo <= numerator / (offset + FP) <= hi 且分母 ≥ 1 的非负整数 FP 区间。"""
+    min_fp = max(0, 1 - offset)
+    if numerator == 0:
+        return (min_fp, None) if lo == 0 else (1, 0)
+    if hi == 0:
+        return 1, 0
+    low = max(min_fp, math.ceil(Fraction(numerator, 1) / hi) - offset)
+    high = None if lo == 0 else math.floor(Fraction(numerator, 1) / lo) - offset
+    return low, high
+
+
+def _prf1(row):
+    rate_keys = [k for k in ("precision", "recall", "f1", "iou") if k in row]
+    bounds = {k: _rate_interval(row[k]) for k in rate_keys}
+    has_pos = "pos" in row or {"tp", "fn"} <= row.keys()
+    has_neg = "neg" in row or {"fp", "tn"} <= row.keys()
+    if not has_pos:
+        if {"neg", "accuracy", "tp", "fp", "fn", "tn"} & row.keys():
+            raise ValueError("核对样本计数、neg 或 accuracy 时需提供 pos（或同时提供 tp 与 fn）")
+        if len(rate_keys) < 2 or not ({"f1", "iou"} & bounds.keys()):
+            raise ValueError("未填 pos 时至少填入两项指标，且须包含 f1 或 iou")
+
+    zero_ok = all(lo == 0 for lo, _ in bounds.values())
+    p_lo, p_hi = bounds.get("precision", (Fraction(0), Fraction(1)))
+    r_lo, r_hi = bounds.get("recall", (Fraction(0), Fraction(1)))
+    a_min = (1 - p_hi) / p_hi if "precision" in bounds else Fraction(0)
+    a_max = None if p_lo == 0 else (1 - p_lo) / p_lo
+    b_min = (1 - r_hi) / r_hi if "recall" in bounds else Fraction(0)
+    b_max = None if r_lo == 0 else (1 - r_lo) / r_lo
+    s_low = a_min + b_min
+    s_high = None if (a_max is None or b_max is None) else a_max + b_max
+    if "f1" in bounds:
+        f_lo, f_hi = bounds["f1"]
+        s_low = max(s_low, 2 * (1 - f_hi) / f_hi)
+        if f_lo > 0:
+            f_cap = 2 * (1 - f_lo) / f_lo
+            s_high = f_cap if s_high is None else min(s_high, f_cap)
+    if "iou" in bounds:
+        j_lo, j_hi = bounds["iou"]
+        s_low = max(s_low, (1 - j_hi) / j_hi)
+        if j_lo > 0:
+            j_cap = (1 - j_lo) / j_lo
+            s_high = j_cap if s_high is None else min(s_high, j_cap)
+    pos_tp_ok = s_high is None or s_low <= s_high
+
+    implied = []
+    if {"precision", "recall"} & bounds.keys():
+        f_max = float(2 / (2 + a_min + b_min))
+        f_min = 0.0 if (a_max is None or b_max is None) else float(2 / (2 + a_max + b_max))
+        implied.append(f"P/R 允许 F1∈[{f_min:.6g},{f_max:.6g}]")
+    if "f1" in bounds and "iou" in bounds:
+        f_lo, f_hi = bounds["f1"]
+        implied.append(f"F1 对应 IoU∈[{float(f_lo / (2 - f_lo)):.6g},{float(f_hi / (2 - f_hi)):.6g}]")
+    summary_note = "；".join(implied) or "按有理数舍入区间核对指标关系"
+
+    if not has_pos:
+        return _status(zero_ok or pos_tp_ok), summary_note
+
+    if "pos" in row:
+        pos = _integer(row, "pos")
+    else:
+        pos = _integer(row, "tp", 0) + _integer(row, "fn", 0)
+        if pos < 1:
+            raise ValueError("tp 与 fn 合计须 ≥1")
+    if ("accuracy" in row or "tn" in row) and not has_neg:
+        raise ValueError("核对 accuracy 或 tn 需提供 neg（或同时提供 fp 与 tn）")
+    neg = None
+    if has_neg:
+        neg = _integer(row, "neg", 0) if "neg" in row else _integer(row, "fp", 0) + _integer(row, "tn", 0)
+    if not (rate_keys or {"accuracy", "tp", "fp", "fn", "tn"} & row.keys()):
+        raise ValueError("缺分组指标或四格计数")
+
+    tp_lo, tp_hi = _count_bounds(row["recall"], pos) if "recall" in bounds else (0, pos)
+    if "tp" in row:
+        v = _integer(row, "tp", 0)
+        tp_lo, tp_hi = max(tp_lo, v), min(tp_hi, v)
+    if "fn" in row:
+        v = _integer(row, "fn", 0)
+        tp_lo, tp_hi = max(tp_lo, pos - v), min(tp_hi, pos - v)
+    if tp_lo > tp_hi:
+        return "inconsistent", f"正例区间为空：TP∈[{tp_lo},{tp_hi}]（pos={pos}）"
+    if not (zero_ok or pos_tp_ok):
+        return "inconsistent", f"有理数比例已不相容。{summary_note}"
+
+    fp_fixed_lo, fp_fixed_hi = 0, neg
+    if "fp" in row:
+        v = _integer(row, "fp", 0)
+        fp_fixed_lo = max(fp_fixed_lo, v)
+        fp_fixed_hi = v if fp_fixed_hi is None else min(fp_fixed_hi, v)
+    if "tn" in row:
+        v = _integer(row, "tn", 0)
+        if v > neg:
+            return "inconsistent", f"tn={v} 超过 neg={neg}"
+        fp_fixed_lo = max(fp_fixed_lo, neg - v)
+        fp_fixed_hi = min(fp_fixed_hi, neg - v)
+    if fp_fixed_hi is not None and fp_fixed_lo > fp_fixed_hi:
+        return "inconsistent", f"假阳性区间为空：FP∈[{fp_fixed_lo},{fp_fixed_hi}]"
+    acc_bounds = _count_bounds(row["accuracy"], pos + neg) if "accuracy" in row else None
+
+    def feasible_fp(tp):
+        lo, hi = fp_fixed_lo, fp_fixed_hi
+        checks = []
+        if "precision" in bounds:
+            checks.append((tp, tp, *bounds["precision"]))
+        if "f1" in bounds:
+            checks.append((2 * tp, pos + tp, *bounds["f1"]))
+        if "iou" in bounds:
+            checks.append((tp, pos, *bounds["iou"]))
+        for num, off, m_lo, m_hi in checks:
+            c_lo, c_hi = _fp_bounds_for_ratio(num, off, m_lo, m_hi)
+            lo = max(lo, c_lo)
+            if c_hi is not None:
+                hi = c_hi if hi is None else min(hi, c_hi)
+            if hi is not None and lo > hi:
+                return None
+        if acc_bounds is not None:
+            a_lo, a_hi = acc_bounds
+            lo = max(lo, tp + neg - a_hi)
+            hi = min(hi, tp + neg - a_lo)
+            if lo > hi:
+                return None
+        return lo if hi is None or lo <= hi else None
+
+    probes = list(dict.fromkeys([tp_lo, (tp_lo + tp_hi) // 2, tp_hi]))
+    for tp in probes:
+        fp = feasible_fp(tp)
+        if fp is not None:
+            if neg is None:
+                return "compatible", f"一组可行 TP/FN/FP={tp}/{pos-tp}/{fp}。TP∈[{tp_lo},{tp_hi}]"
+            return "compatible", f"一组可行 TP/FN/TN/FP={tp}/{pos-tp}/{neg-fp}/{fp}。TP∈[{tp_lo},{tp_hi}]"
+
+    limit = min(tp_hi + 1, tp_lo + 10000)
+    for tp in range(tp_lo, limit):
+        fp = feasible_fp(tp)
+        if fp is not None:
+            if neg is None:
+                return "compatible", f"一组可行 TP/FN/FP={tp}/{pos-tp}/{fp}。TP∈[{tp_lo},{tp_hi}]"
+            return "compatible", f"一组可行 TP/FN/TN/FP={tp}/{pos-tp}/{neg-fp}/{fp}。TP∈[{tp_lo},{tp_hi}]"
+    if tp_hi - tp_lo >= 10000:
+        return "unresolved", f"可选 TP {tp_lo} 至 {tp_hi}，只查了前 10000 个，尚未找到共同整数解"
+    return "inconsistent", f"TP 从 {tp_lo} 到 {tp_hi}（pos={pos}），均无同时满足刊出指标的整数 FP"
+
+
 def _p_range(row, stats):
     """P 的可取范围。双侧检验要考虑统计量舍入区间横跨零。"""
     kind = row["kind"]
@@ -216,7 +367,7 @@ def _record(row, line, error=""):
         if extra:
             raise ValueError("存在与本方法不匹配的列 " + ", ".join(sorted(extra)))
         handler = {"percent": _proportion, "auc": _proportion, "grim": _grim,
-                   "matrix": _matrix}.get(kind, _p_check)
+                   "matrix": _matrix, "prf1": _prf1}.get(kind, _p_check)
         result["status"], result["calculation"] = handler({**row, "kind": kind})
     except KeyError as exc:
         result["calculation"] = f"缺字段 {exc.args[0]}"
