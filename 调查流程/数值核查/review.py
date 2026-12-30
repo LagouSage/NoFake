@@ -123,6 +123,10 @@ def page(dest, folder, number):
         lines.extend(["", "## 刊出数字复算", ""])
         for r in inv["summaries"]:
             lines.append(f"- {safe(r['location'])} · {r['status']}　{safe(r['calculation'])}　{safe(r['conditions'])}")
+    if inv.get("model"):
+        from model_audit import render_markdown
+        lines.append("")
+        lines.extend(render_markdown(inv["model"], heading="## 模型、数据划分与代码核查"))
     if inv.get("tables"):
         lines.extend(["", "## 读表和弱提示", ""])
         for t in inv["tables"]:

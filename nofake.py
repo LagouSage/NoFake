@@ -92,11 +92,11 @@ def execute(args: argparse.Namespace) -> int:
                 raise RuntimeError("Workbook verification failed") from exc
             if not sheets or sum(s["marked"] for s in sheets) != 32:
                 raise RuntimeError("Expected 32 annotated cells in the example workbook")
-        review = TOOLS.parent / "PubPeer"
-        result = subprocess.run([sys.executable, "-B", "-X", "utf8", "-m", "unittest",
-                                 "discover", "-s", str(review)])
-        if result.returncode:
-            return result.returncode
+        for suite in (TOOLS, TOOLS.parent / "PubPeer"):
+            result = subprocess.run([sys.executable, "-B", "-X", "utf8", "-m", "unittest",
+                                     "discover", "-s", str(suite)])
+            if result.returncode:
+                return result.returncode
         print("PASS · 环境、合成数据核查、Excel 标注与本地评论核对均已通过")
         return 0
     if args.command == "scan":
@@ -104,6 +104,10 @@ def execute(args: argparse.Namespace) -> int:
         cmd = interpreter + [str(TOOLS / "batch.py"), str(args.manifest), "--out", str(args.out)]
         if args.fresh:
             cmd.append("--fresh")
+        return subprocess.run(cmd).returncode
+    if args.command == "model":
+        interpreter = [sys.executable, "-B", "-X", "utf8"]
+        cmd = interpreter + [str(TOOLS / "model_audit.py"), str(args.spec), "--out", str(args.out)]
         return subprocess.run(cmd).returncode
     if args.command == "demo":
         from scripts.demo import run_demo
@@ -129,6 +133,9 @@ def main() -> int:
     scan.add_argument("manifest", type=Path)
     scan.add_argument("--out", type=Path, required=True)
     scan.add_argument("--fresh", action="store_true")
+    model = sub.add_parser("model", help="Check splits, predictions, archived code, and checkpoints for AI/CS studies")
+    model.add_argument("spec", type=Path)
+    model.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     sys.path.insert(0, str(TOOLS))
     try:

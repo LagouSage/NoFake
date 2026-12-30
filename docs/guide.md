@@ -49,7 +49,7 @@ A few practical rules when editing a manifest:
 
 - **Spreadsheets (`files`):** Supports `.xlsx`, `.xlsm`, `.xls`, `.csv`, `.tsv`, and `.gz`-compressed CSV/TSV. List each workbook once and put multiple blocks under its `sheets` array. Only share a `key_space` across sheets or papers when they genuinely use the same ID system—matching row numbers alone do not mean matching subjects.
 - **Figures (`figures`):** Accepts PDFs, SVGs, and standard raster images. Including a PDF doesn’t guarantee every panel can be extracted automatically; for tricky plots, add calibrated measurements under `audit`, and extract PDF text tables separately.
-- **Summaries and targeted checks (`summary` / `audit`):** Pass a curated [summary CSV](../调查流程/数值核查/汇总核查.md) (preserving reported trailing zeros) to check reported totals, p-values, or AUCs, and use `audit` to register specific panels or sensitivity tests (see the [figure & numerical audit guide](../调查流程/数值核查/图表与数值专项.md)).
+- **Summaries, AI models, and targeted checks (`summary` / `model` / `audit`):** Pass a curated [summary CSV](../调查流程/数值核查/汇总核查.md) (preserving reported trailing zeros, including `prf1` and `average` for CS/ML tables) to check reported totals, p-values, AUCs, or precision/recall/F1/mIoU tables; attach `model` (or run `nofake.py model`) for [split leakage, per-sample OOF vs fold-mean metrics, static AST code, and zero-execution checkpoint checks](../调查流程/数值核查/模型与划分核查.md); and use `audit` to register specific panels or sensitivity tests (see the [figure & numerical audit guide](../调查流程/数值核查/图表与数值专项.md)).
 - **Batches and caching:** Give each review its own output folder. For `n` papers, the batch creates `n` single-paper jobs and `n(n−1)/2` cross-paper pair jobs; when adding a new batch later, keep earlier papers in the manifest so they cross-check properly. Caching verifies code, inputs, and config—pass `--fresh` whenever you want a clean recomputation.
 - **RNG scan depth:** Defaults to `standard`. Switch to `quick` for fast trials, or `deep` for a much larger reference library (which uses significantly more RAM).
 
@@ -74,6 +74,7 @@ Every scan writes a timestamped `run-…/` directory alongside `jobs/`. Walk thr
 | Matching rules interrupted by inserted/deleted rows, or heavy rounding | [chains.py](../调查流程/数值核查/跳行复核.md) and [rounded.py](../调查流程/数值核查/舍入关系.md) |
 | Very small replicate groups (3–6 repeats per group) | [repeats.py](../调查流程/数值核查/短组重复.md) |
 | Huge dense matrices hitting default search budgets | [matrix.py](../调查流程/数值核查/大矩阵.md) plus explicit coverage review |
+| AI/CS split leakage, OOF vs fold-mean metrics, archived code, or checkpoints | [model_audit.py](../调查流程/数值核查/模型与划分核查.md) (`nofake.py model`) |
 | Surprisingly clean scan (zero hits) | Double-check axes, masks, and minimum lengths, then run positive and negative controls with [sensitivity.py](../调查流程/数值核查/使用说明.md). |
 
 For final deliverables—bilingual PubPeer drafts, evidence posters, annotated Excel copies, and how to archive negative findings—see the [reporting protocol](../调查流程/交付标准.md). Keep all real case files inside your local workspace and review every draft and image carefully before sharing anything publicly.

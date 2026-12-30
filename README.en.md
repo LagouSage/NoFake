@@ -46,6 +46,7 @@ Covers microscopy, histology, immunofluorescence, Western blots, and flow cytome
 
 - **Gathering public files:** hand it a title, DOI, link, or PI name and it will track down whatever published PDF, high-res figures, source data, and supplementary tables are publicly accessible.
 - **Rechecking plots and statistics:** verifies means, SDs/SEMs, p-values, AUCs, and confusion matrices from source tables and vector figures—and checks for swapped legend labels or significance claims that flip when a couple of points change.
+- **Auditing AI and computer science studies:** verifies `Precision/Recall/F1/IoU` and multi-class/K-fold summary tables, checks train/val/test splits for sample, entity (`patient_id`/`video_id`), and image-pixel leakage, separates pooled out-of-fold predictions from fold averages, statically inspects archived Python code and `.safetensors`/`.pt` checkpoints without executing untrusted files, and supports `arXiv` identifiers for venues without Crossref DOIs.
 - **Packaging clean evidence:** once a finding checks out, the agent writes up a full report, annotates the exact cells in a copy of the Excel workbook, and prepares bilingual posters only for findings selected for public comment with matching, copy-ready PubPeer drafts—all saved locally.
 
 ---

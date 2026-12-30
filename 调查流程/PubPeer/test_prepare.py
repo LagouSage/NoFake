@@ -81,6 +81,22 @@ class LocalChecks(unittest.TestCase):
                 self.save(self.text.replace("领域 生命科学", "领域 " + field).replace("原始数据", kind))
                 self.assertEqual(prepare.read_paper(self.draft).doi, "10.0000/fiction")
 
+    def test_arxiv_identifiers_for_cs_papers(self):
+        cs_draft = (self.text.replace("领域 生命科学", "领域 计算研究")
+                    .replace("原始数据", "核心错误")
+                    .replace("10.0000/Fiction", "arXiv:2403.19926v2"))
+        self.save(cs_draft)
+        self.assertEqual(prepare.read_paper(self.draft).doi, "arxiv:2403.19926")
+        self.assertEqual(prepare.doi_key("https://arxiv.org/abs/2403.19926v1"), "arxiv:2403.19926")
+        self.assertEqual(prepare.doi_key("https://doi.org/10.48550/arXiv.2403.19926"), "arxiv:2403.19926")
+        self.assertEqual(prepare.doi_key("arXiv:cs/0601001v1"), "arxiv:cs/0601001")
+        for bad in ("arXiv:0000.00000", "arXiv:2413.12345", "arXiv:2403.00000", "arXiv:2403.19926v0"):
+            with self.subTest(bad=bad), self.assertRaises(ValueError):
+                prepare.doi_key(bad)
+        (self.root / "案件目录.md").write_text(
+            "| arXiv:2403.19926 | [记录](https://pubpeer.com/publications/TEST#comment-456) |", "utf-8")
+        self.assertFalse(prepare.collect([self.draft], self.root)[0])
+
     def test_exclude_weak_or_broken_drafts(self):
         variants = [
             "# 旧版全稿\n## English\nAll findings",

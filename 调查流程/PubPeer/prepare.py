@@ -39,8 +39,23 @@ CATEGORIES = {"生命科学": {"原始数据", "图像复用"},
 
 
 def doi_key(value):
-    """同一 DOI 可能有网址、前缀或大小写差异。"""
-    doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi\s*:\s*)", "", value.strip(), flags=re.I)
+    """同一 DOI 或无 DOI 论文的 arXiv 标识可能有网址、前缀、版本号或大小写差异。"""
+    text = value.strip()
+    arxiv = re.sub(
+        r"^(?:https?://(?:dx\.)?doi\.org/|doi\s*:\s*)?10\.48550/arxiv\.|"
+        r"^https?://(?:www\.|export\.)?arxiv\.org/(?:abs|pdf)/|^arxiv\s*:\s*",
+        "", text, flags=re.I)
+    if arxiv != text:
+        arxiv = re.sub(r"\.pdf$", "", arxiv, flags=re.I)
+        modern = re.fullmatch(r"(\d{2})(\d{2})\.(\d{4,5})(?:v[1-9]\d*)?", arxiv, flags=re.I)
+        legacy = re.fullmatch(r"([a-z-]+(?:\.[a-z]{2})?)/(\d{2})(\d{2})(\d{3})(?:v[1-9]\d*)?",
+                              arxiv, flags=re.I)
+        if modern and 1 <= int(modern[2]) <= 12 and int(modern[3]) > 0:
+            return f"arxiv:{modern[1]}{modern[2]}.{modern[3]}"
+        if legacy and 1 <= int(legacy[3]) <= 12 and int(legacy[4]) > 0:
+            return f"arxiv:{legacy[1].casefold()}/{legacy[2]}{legacy[3]}{legacy[4]}"
+        raise ValueError("需核实 arXiv 标识，不能使用无效月份、零号或占位标识")
+    doi = re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi\s*:\s*)", "", text, flags=re.I)
     if not re.fullmatch(r"10\.\d{4,9}/[^\s<>]+", doi) or doi.casefold() == "10.1234/example":
         raise ValueError("需核实 DOI，不能使用示例或占位标识")
     return doi.casefold()
@@ -66,9 +81,15 @@ def history(root):
         for line in index.read_text("utf-8-sig").splitlines():
             if not re.search(r"pubpeer\.com/publications/[^)\s]+#(?:comment-)?\d+", line, re.I):
                 continue
-            doi = re.search(r"10\.\d{4,9}/[^\s\]|)<>]+", line)
+            doi = re.search(
+                r"10\.\d{4,9}/[^\s\]|)<>]+|https?://(?:www\.|export\.)?arxiv\.org/(?:abs|pdf)/[^\s\]|)<>]+|"
+                r"arxiv\s*:\s*[^\s\]|)<>]+",
+                line, re.I)
             if doi:
-                seen.setdefault(doi_key(doi[0]), "案件目录中的既有评论")
+                try:
+                    seen.setdefault(doi_key(doi[0]), "案件目录中的既有评论")
+                except ValueError:
+                    pass
     return seen
 
 
