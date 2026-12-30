@@ -119,8 +119,18 @@ def load_paper(paper, opt):
                 if row["status"] in ("invalid", "unresolved"):
                     issues.append(f"汇总第 {row['line']} 行 {row['calculation']}")
                     retry = True
+    model_report = None
+    if "model" in paper:
+        from model_audit import run_planned
+        model_report = run_planned(paper["model"], expected_paper=paper["id"])
+        if model_report["status"] == "invalid":
+            issues.extend(f"模型核查 {err}" for err in model_report["errors"])
+            retry = True
     size = sum(t["info"].get("rows", 0) * t["info"].get("cols", 0) for t in logs)
-    return areas, dict(id=paper["id"], gaps=issues, tables=logs, summaries=summaries, retry=retry, grid_cells=size)
+    info = dict(id=paper["id"], gaps=issues, tables=logs, summaries=summaries, retry=retry, grid_cells=size)
+    if model_report is not None:
+        info["model"] = model_report
+    return areas, info
 
 
 def _cached(jobs, key):
@@ -230,12 +240,13 @@ def _worklist(report, folder, reused):
     single = len(report["papers"]) == 1
     inv = report.get("inventory", {})
     summaries = Counter(r["status"] for r in inv.get("summaries", []))
+    model_counts = dict(inv["model"]["counts"]) if "model" in inv else {}
     weak = sum(len(t.get("profile", [])) for t in inv.get("tables", []))
     return dict(papers=report["papers"], single=single, folder=folder.name, reused=reused,
                 checks=len(report["checks"]), effective=report["effective"], searched=report.get("searched",0),
                  recovered_searches=report.get("recovered_searches",0),
                 records=report["record_checks"], gaps=len(report["gaps"]),
-                kinds=report["kinds"], summaries=dict(summaries), profile=weak,
+                kinds=report["kinds"], summaries=dict(summaries), model=model_counts, profile=weak,
                  audit=report["audit"]["counts"],audit_gaps=sum(report["audit"]["gaps"].values()),
                 rng=report.get("rng",{}).get("hits"), formulas=report.get("rng",{}).get("formulas"),
                 rng_gaps=len(report.get("rng",{}).get("gaps",[])))
@@ -271,7 +282,10 @@ def _write_index(out, manifest, results):
         label = " × ".join(safe(s) for s in row["papers"])
         folder = "../jobs/" + row["folder"] + "/"
         classes = "、".join(f"{k} {v}" for k, v in sorted(row["kinds"].items())) or "0"
-        counts = "、".join(f"{k} {v}" for k, v in row["summaries"].items()) or "—"
+        summary_parts = [f"{k} {v}" for k, v in row["summaries"].items()]
+        if row.get("model"):
+            summary_parts.extend(f"模型:{k} {v}" for k, v in row["model"].items())
+        counts = "、".join(summary_parts) or "—"
         links = (f"[专项](专项-{number:04}.md) · [详表]({folder}coverage.json) · [候选]({folder}hits.jsonl) · "
                  f"[逐格]({folder}cells.jsonl.gz)")
         rg = f"{row['rng']}/{row['formulas']}/{row['rng_gaps']}" if row["single"] else "见单篇"
@@ -321,7 +335,8 @@ def run(path, out, *, fresh=False):
             folder, report = _job(jobs, key, inputs, opt, materials)
             # 每完成一项即核定原件、程序和输出哈希，未完成项下次自动重算。
             sources = [f for p in inputs for f in p["files"] + p.get("figures",[]) +
-                       ([p["summary"]] if "summary" in p else [])] + opt["rng_references"]
+                       ([p["summary"]] if "summary" in p else []) +
+                       p.get("model", {}).get("sources", [])] + opt["rng_references"]
             if any(sha(f["path"]) != f["sha256"] for f in sources if "error" not in f) or engine() != env:
                 raise ValueError("任务期间输入或程序已变。该任务不发布缓存，请核版重跑")
             if not report["retry"]:

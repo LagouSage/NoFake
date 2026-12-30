@@ -28,7 +28,21 @@ EMPTY_KEYS = _MISSING | {"", "#n/a", "n.a.", "−", "未测", "不详", "未知"
 
 
 def canonical_doi(doi):
-    return re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", doi.strip().casefold())
+    text = doi.strip()
+    arxiv = re.sub(
+        r"^(?:https?://(?:dx\.)?doi\.org/|doi\s*:\s*)?10\.48550/arxiv\.|"
+        r"^https?://(?:www\.|export\.)?arxiv\.org/(?:abs|pdf)/|^arxiv\s*:\s*",
+        "", text, flags=re.I)
+    if arxiv != text:
+        arxiv = re.sub(r"\.pdf$", "", arxiv, flags=re.I)
+        modern = re.fullmatch(r"(\d{2})(\d{2})\.(\d{4,5})(?:v[1-9]\d*)?", arxiv, flags=re.I)
+        legacy = re.fullmatch(r"([a-z-]+(?:\.[a-z]{2})?)/(\d{2})(\d{2})(\d{3})(?:v[1-9]\d*)?",
+                              arxiv, flags=re.I)
+        if modern and 1 <= int(modern[2]) <= 12 and int(modern[3]) > 0:
+            return f"arxiv:{modern[1]}{modern[2]}.{modern[3]}"
+        if legacy and 1 <= int(legacy[3]) <= 12 and int(legacy[4]) > 0:
+            return f"arxiv:{legacy[1].casefold()}/{legacy[2]}{legacy[3]}{legacy[4]}"
+    return re.sub(r"^(?:https?://(?:dx\.)?doi\.org/|doi:\s*)", "", text.casefold())
 
 
 def dump(obj):
@@ -60,7 +74,8 @@ def engine():
              "repeats", "controls", "sensitivity", "verify")
     hashes = {name: sha(Path(__file__).with_name(name + ".py")) for name in files}
     here = Path(__file__).parent
-    for file in sorted([*here.glob("rng_*.py"), *here.glob("audit_*.py"), *(here/"rng_ref").rglob("*.py")]):
+    for file in sorted([*here.glob("rng_*.py"), *here.glob("audit_*.py"),
+                        *here.glob("model_*.py"), *(here/"rng_ref").rglob("*.py")]):
         hashes[file.relative_to(here).as_posix()] = sha(file)
     return dict(python=platform.python_version(), packages=packages, code=hashes)
 
@@ -157,7 +172,7 @@ def plan(path):
         raise ValueError("reverse 与 sorted_values 须为布尔值")
     papers = {}
     for entry in config["papers"]:
-        _check(entry, "id doi files summary gaps figures audit")
+        _check(entry, "id doi files summary gaps figures audit model")
         pid = entry["id"]
         if not isinstance(pid, str) or not pid.strip() or pid.strip().casefold() in papers:
             raise ValueError(f"论文 ID 为空或重复 {pid}")
@@ -198,6 +213,9 @@ def plan(path):
             paper["figures"] = sorted(images,key=dump)
         if entry.get("summary"):
             paper["summary"] = _file(path.parent, entry["summary"])
+        if "model" in entry:
+            from model_audit import plan_model
+            paper["model"] = plan_model(path.parent, entry["model"])
         papers[pid.strip().casefold()] = paper
     if not papers:
         raise ValueError("至少登记一篇论文")

@@ -105,6 +105,10 @@ def execute(args: argparse.Namespace) -> int:
         if args.fresh:
             cmd.append("--fresh")
         return subprocess.run(cmd).returncode
+    if args.command == "model":
+        interpreter = [sys.executable, "-B", "-X", "utf8"]
+        cmd = interpreter + [str(TOOLS / "model_audit.py"), str(args.spec), "--out", str(args.out)]
+        return subprocess.run(cmd).returncode
     if args.command == "demo":
         from scripts.demo import run_demo
 
@@ -129,6 +133,9 @@ def main() -> int:
     scan.add_argument("manifest", type=Path)
     scan.add_argument("--out", type=Path, required=True)
     scan.add_argument("--fresh", action="store_true")
+    model = sub.add_parser("model", help="Check splits, predictions, archived code, and checkpoints for AI/CS studies")
+    model.add_argument("spec", type=Path)
+    model.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     sys.path.insert(0, str(TOOLS))
     try:

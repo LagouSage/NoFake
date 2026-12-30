@@ -18,6 +18,7 @@ CONDITIONS = {
     "auc": "单次未加权、全范围经验 ROC AUC，同分计半。仅检验必要条件。",
     "matrix": "同一批二分类样本、同一阳性类和阈值，指标均按人数合并计算。",
     "prf1": "同一批样本、同一阳性类与单阈值的合并计数，精确率、召回率、F1 与 IoU 按未加权计数比计算。宏平均、加权平均或曲线积分（AP/mAP）不适用。",
+    "average": "同一量纲下各子类、子任务或各折刊出值的等权（宏平均/mIoU/mAP/折均）或给定正权重均值；填 sd 时按 ddof（默认 1）检验标准差必要条件。",
     "table2x2": "独立观测的 2×2 计数表，指定的未调整双侧检验。",
     "z": "标准正态双侧、未调整 P。",
     "t": "固定精确整数自由度的双侧 t 检验，未调整 P。",
@@ -28,6 +29,7 @@ PARAMS = {
     "percent": "n value count", "grim": "n mean items sd", "auc": "pos neg value",
     "matrix": "pos neg accuracy sensitivity specificity tp tn fp fn",
     "prf1": "precision recall f1 iou pos neg accuracy tp fp fn tn",
+    "average": "values mean sd weights ddof",
     "table2x2": "a b c d method p", "z": "stat p", "t": "stat df p",
     "chi2": "stat df p", "f": "stat df df2 p",
 }
@@ -294,6 +296,180 @@ def _prf1(row):
     return "inconsistent", f"TP 从 {tp_lo} 到 {tp_hi}（pos={pos}），均无同时满足刊出指标的整数 FP"
 
 
+def _scaled_interval(token, *, percent):
+    raw = token.replace("−", "-").replace("％", "%").strip()
+    has_pct = raw.endswith("%")
+    if has_pct != percent:
+        raise ValueError("同一行的百分号格式须一致（均带 % 或均不带 %）")
+    if has_pct:
+        raw = raw[:-1].strip()
+    center, half = _printed(raw)
+    scale = 100 if percent else 1
+    return (center - half) / scale, (center + half) / scale
+
+
+def _ss_bounds(intervals):
+    """求 X_i ∈ [l_i, u_i] 时 ∑(X_i − X̄)² 的精确全局下界与精确上界（k>14 时给出严格外包界）。"""
+    k = len(intervals)
+    points = sorted({x for pair in intervals for x in pair})
+    min_ss = None
+    segments = [(points[0], points[0])] if len(points) == 1 else list(zip(points, points[1:]))
+    for left, right in segments:
+        num = Fraction(0)
+        active = 0
+        for lo, hi in intervals:
+            if hi <= left:
+                num += hi
+                active += 1
+            elif lo >= right:
+                num += lo
+                active += 1
+        if active == 0:
+            min_ss = Fraction(0)
+            break
+        mu = min(right, max(left, num / active))
+        ss = sum((lo - mu) ** 2 if mu < lo else ((mu - hi) ** 2 if mu > hi else Fraction(0))
+                 for lo, hi in intervals)
+        min_ss = ss if min_ss is None else min(min_ss, ss)
+
+    denom = math.lcm(*(x.denominator for pair in intervals for x in pair))
+    scaled = [(int(lo * denom), int(hi * denom)) for lo, hi in intervals]
+
+    def scaled_k_ss(vec):
+        s1 = sum(vec)
+        s2 = sum(v * v for v in vec)
+        return k * s2 - s1 * s1
+
+    if k <= 14:
+        grouped = Counter(scaled)
+        distinct = list(grouped.items())
+        best_k_ss = 0
+
+        def dfs(idx, count_acc, s1_acc, s2_acc):
+            nonlocal best_k_ss
+            if idx == len(distinct):
+                val = k * s2_acc - s1_acc * s1_acc
+                if val > best_k_ss:
+                    best_k_ss = val
+                return
+            (lo_i, hi_i), mult = distinct[idx]
+            for up in range(mult + 1):
+                down = mult - up
+                dfs(idx + 1, count_acc + mult,
+                    s1_acc + down * lo_i + up * hi_i,
+                    s2_acc + down * lo_i * lo_i + up * hi_i * hi_i)
+
+        dfs(0, 0, 0, 0)
+        exact_max = Fraction(best_k_ss, k * denom * denom)
+        return min_ss, exact_max, exact_max
+
+    order = sorted(range(k), key=lambda idx: (scaled[idx][0] + scaled[idx][1], scaled[idx][1] - scaled[idx][0]))
+    best_k_ss = 0
+    for split in range(k + 1):
+        vec = [scaled[i][0] for i in order[:split]] + [scaled[i][1] for i in order[split:]]
+        best_k_ss = max(best_k_ss, scaled_k_ss(vec))
+    vec = [scaled[i][0] for i in order[: k // 2]] + [scaled[i][1] for i in order[k // 2 :]]
+    improved = True
+    while improved:
+        improved = False
+        cur = scaled_k_ss(vec)
+        for idx in range(k):
+            alt = scaled[idx][1] if vec[idx] == scaled[idx][0] else scaled[idx][0]
+            if alt == vec[idx]:
+                continue
+            old = vec[idx]
+            vec[idx] = alt
+            cand = scaled_k_ss(vec)
+            if cand > cur:
+                cur = cand
+                best_k_ss = max(best_k_ss, cand)
+                improved = True
+            else:
+                vec[idx] = old
+    low_max = Fraction(best_k_ss, k * denom * denom)
+    mids = [(lo + hi) / 2 for lo, hi in intervals]
+    probes = {sum(mids, Fraction(0)) / k, *mids}
+    up_max = min(sum(max((lo - mu) ** 2, (hi - mu) ** 2) for lo, hi in intervals) for mu in probes)
+    return min_ss, low_max, max(low_max, up_max)
+
+
+def _average(row):
+    if "values" not in row:
+        raise ValueError("缺分项列表 values（以分号 ; 分隔）")
+    if not ({"mean", "sd"} & row.keys()):
+        raise ValueError("至少提供 mean 或 sd 之一")
+    tokens = [t.strip() for t in row["values"].split(";")]
+    if len(tokens) < 2 or len(tokens) > 500 or any(not t for t in tokens):
+        raise ValueError("values 须含 2 至 500 个非空分项，以分号 ; 分隔")
+    pct = tokens[0].replace("％", "%").endswith("%")
+    intervals = [_scaled_interval(t, percent=pct) for t in tokens]
+    k = len(intervals)
+    unit = 100 if pct else 1
+    suffix = "%" if pct else ""
+
+    if "weights" in row:
+        if "sd" in row:
+            raise ValueError("核对 sd 时不支持同时指定 weights")
+        w_tokens = [t.strip() for t in row["weights"].split(";")]
+        if len(w_tokens) != k or any(not t for t in w_tokens):
+            raise ValueError("weights 数量须与 values 一致，且不能为空")
+        weights = []
+        for t in w_tokens:
+            w, _ = _printed(t)
+            if w <= 0:
+                raise ValueError("weights 各项须为正数")
+            weights.append(w)
+    else:
+        weights = [Fraction(1)] * k
+
+    if "ddof" in row and "sd" not in row:
+        raise ValueError("仅在提供 sd 时可指定 ddof")
+
+    notes = []
+    ok = True
+    unresolved = False
+    if "mean" in row:
+        m_lo, m_hi = _scaled_interval(row["mean"], percent=pct)
+        w_sum = sum(weights, Fraction(0))
+        mu_lo = sum(w * lo for w, (lo, _) in zip(weights, intervals)) / w_sum
+        mu_hi = sum(w * hi for w, (_, hi) in zip(weights, intervals)) / w_sum
+        mean_ok = max(m_lo, mu_lo) <= min(m_hi, mu_hi)
+        ok = ok and mean_ok
+        notes.append(
+            f"分项（k={k}）允许均值 [{float(mu_lo * unit):.6g}{suffix}, {float(mu_hi * unit):.6g}{suffix}]，"
+            f"刊出 {row['mean']}"
+        )
+
+    if "sd" in row:
+        ddof_tok = row.get("ddof", "1")
+        if ddof_tok not in ("0", "1"):
+            raise ValueError("ddof 仅支持 1（样本标准差）或 0（总体标准差）")
+        ddof = int(ddof_tok)
+        denom = k - ddof
+        if denom < 1:
+            raise ValueError("分项数不足以计算指定 ddof 的标准差")
+        s_lo, s_hi = _scaled_interval(row["sd"], percent=pct)
+        if (s_lo + s_hi) / 2 < 0:
+            raise ValueError("标准差须非负")
+        s_lo = max(Fraction(0), s_lo)
+        req_lo = denom * s_lo * s_lo
+        req_hi = denom * s_hi * s_hi
+        ss_min, ss_max_lo, ss_max_hi = _ss_bounds(intervals)
+        sd_min = math.sqrt(float(ss_min / denom)) * unit
+        sd_max = math.sqrt(float(ss_max_hi / denom)) * unit
+        notes.append(f"允许 SD（ddof={ddof}）∈ [{sd_min:.6g}{suffix}, {sd_max:.6g}{suffix}]，刊出 {row['sd']}")
+        if req_hi < ss_min or req_lo > ss_max_hi:
+            ok = False
+        elif req_lo > ss_max_lo:
+            unresolved = True
+
+    if not ok:
+        return "inconsistent", "；".join(notes)
+    if unresolved:
+        return "unresolved", "；".join(notes) + "，贴近高维方差上界请逐项复算"
+    return "compatible", "；".join(notes)
+
+
 def _p_range(row, stats):
     """P 的可取范围。双侧检验要考虑统计量舍入区间横跨零。"""
     kind = row["kind"]
@@ -367,7 +543,7 @@ def _record(row, line, error=""):
         if extra:
             raise ValueError("存在与本方法不匹配的列 " + ", ".join(sorted(extra)))
         handler = {"percent": _proportion, "auc": _proportion, "grim": _grim,
-                   "matrix": _matrix, "prf1": _prf1}.get(kind, _p_check)
+                   "matrix": _matrix, "prf1": _prf1, "average": _average}.get(kind, _p_check)
         result["status"], result["calculation"] = handler({**row, "kind": kind})
     except KeyError as exc:
         result["calculation"] = f"缺字段 {exc.args[0]}"

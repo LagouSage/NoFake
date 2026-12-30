@@ -89,6 +89,29 @@ class SummaryChecks(unittest.TestCase):
             self.assertEqual(proc.returncode, 0, proc.stderr)
             self.assertIn("'=危险表名", out.read_text(encoding="utf-8-sig"))
 
+    def test_average_macro_weighted_and_fold_sd(self):
+        records = self.run_rows(
+            ["location", "kind", "values", "mean", "sd", "weights", "ddof"],
+            [
+                # 4 类 IoU 的真实均值 80.70%，刊出 mIoU=80.7% 相容
+                ["分割表mIoU正常", "average", "81.2%;74.5%;88.0%;79.1%", "80.7%", "", "", ""],
+                # 手工把粗体 mIoU 改为 82.4%，超出所有分项舍入区间上界 80.75%
+                ["分割表mIoU改高", "average", "81.2%;74.5%;88.0%;79.1%", "82.4%", "", "", ""],
+                # 按各类支持度加权平均：(100*80 + 300*60)/400 = 65.0%
+                ["加权F1正常", "average", "80.0%;60.0%", "65.0%", "", "100;300", ""],
+                # 5 折交叉验证 AUC：均值≈0.822，样本 SD(ddof=1)≈0.01739
+                ["五折均值SD相容", "average", "0.812;0.835;0.798;0.824;0.841", "0.822", "0.017", "", "1"],
+                # 同一批 5 折分数却报告极小 SD=0.002，与各折离散度矛盾
+                ["五折SD过小矛盾", "average", "0.812;0.835;0.798;0.824;0.841", "0.822", "0.002", "", "1"],
+                # 混合百分号与小数应判定为 invalid，防止量纲错配静默放行
+                ["量纲混写拦截", "average", "81.2%;74.5%", "0.779", "", "", ""],
+            ],
+        )
+        self.assertEqual(
+            [r["status"] for r in records],
+            ["compatible", "inconsistent", "compatible", "compatible", "inconsistent", "invalid"],
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
